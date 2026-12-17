@@ -293,8 +293,7 @@ config JOYSTICK_JOYDUMP
 
 config JOYSTICK_ASUS_ALLY_PAD
 	tristate "ASUS ROG Ally (RC71L) gamepad"
-	depends on USB_ARCH_HAS_HCD && DMI && IIO
-	select USB
+	depends on USB && DMI && IIO
 	select INPUT_FF_MEMLESS
 	help
 	  Say Y here to present the original ASUS ROG Ally's (RC71L) controls
