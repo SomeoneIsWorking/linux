@@ -291,6 +291,20 @@ config JOYSTICK_JOYDUMP
 	  To compile this driver as a module, choose M here: the
 	  module will be called joydump.
 
+config JOYSTICK_ASUS_ALLY_PAD
+	tristate "ASUS ROG Ally (RC71L) gamepad"
+	depends on USB_ARCH_HAS_HCD && DMI && IIO
+	select USB
+	select INPUT_FF_MEMLESS
+	help
+	  Say Y here to present the original ASUS ROG Ally's (RC71L) controls
+	  as one gamepad: the pad, the two buttons beside the screen, the back
+	  buttons and, as its motion sensors, the bmi323 IMU. Its pad is then
+	  driven by this driver instead of xpad.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called asus-ally-pad.
+
 config JOYSTICK_XPAD
 	tristate "Xbox gamepad support"
 	depends on USB_ARCH_HAS_HCD

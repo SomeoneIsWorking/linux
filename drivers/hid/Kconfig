@@ -205,6 +205,7 @@ config HID_ASUS_ALLY
     depends on USB_HID
     depends on LEDS_CLASS
     depends on LEDS_CLASS_MULTICOLOR
+    depends on JOYSTICK_ASUS_ALLY_PAD || !JOYSTICK_ASUS_ALLY_PAD
     select POWER_SUPPLY
     help
     Support for configuring the Asus ROG Ally gamepad using attributes.

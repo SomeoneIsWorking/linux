@@ -34,6 +34,7 @@
 #include <linux/slab.h>
 #include <linux/stat.h>
 #include <linux/module.h>
+#include <linux/platform_data/x86/asus-ally-pad.h>
 #include <linux/usb/input.h>
 #include <linux/usb/quirks.h>
 
@@ -2071,6 +2072,10 @@ static int xpad_probe(struct usb_interface *intf, const struct usb_device_id *id
 	int i, error;
 
 	if (intf->cur_altsetting->desc.bNumEndpoints != 2)
+		return -ENODEV;
+
+	/* The ROG Ally RC71L's own pad is one device with its other controls. */
+	if (asus_ally_pad_owns(udev))
 		return -ENODEV;
 
 	for (i = 0; xpad_device[i].idVendor; i++) {

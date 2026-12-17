@@ -8,6 +8,7 @@
 #include "linux/compiler_attributes.h"
 #include "linux/device.h"
 #include <linux/dmi.h>
+#include <linux/platform_data/x86/asus-ally-pad.h>
 #include <linux/platform_data/x86/asus-wmi.h>
 #include <linux/platform_device.h>
 #include "linux/pm.h"
@@ -411,6 +412,18 @@ static struct ally_drvdata {
 	struct ally_rgb_data led_rgb_data;
 	uint mcu_version;
 } drvdata;
+
+/*
+ * On the RC71L, asus-ally-pad presents the pad, these buttons and the back
+ * buttons as one device: the side buttons go to it rather than to a keyboard
+ * of their own, and M1 and M2 send F14 and F15, which it takes from the N-KEY
+ * keyboard.
+ */
+static bool ally_one_pad(struct hid_device *hdev)
+{
+	return IS_REACHABLE(CONFIG_JOYSTICK_ASUS_ALLY_PAD) &&
+	       hdev->product == USB_DEVICE_ID_ASUSTEK_ROG_NKEY_ALLY;
+}
 
 static void reverse_bytes_in_pairs(u8 *buf, size_t size) {
 	uint16_t *word_ptr;
@@ -1186,8 +1199,10 @@ ALLY_TURBO_BTN_MAPPING(dpad_r, dpad_right);
 static void _gamepad_set_xpad_default(struct ally_gamepad_cfg *ally_cfg)
 {
 	struct btn_mapping *map = &ally_cfg->key_mapping[ally_cfg->mode - 1];
-	map->btn_m1.button = BTN_KB_M1;
-	map->btn_m2.button = BTN_KB_M2;
+	bool one_pad = ally_one_pad(ally_cfg->hdev);
+
+	map->btn_m1.button = one_pad ? BTN_KB_F14 : BTN_KB_M1;
+	map->btn_m2.button = one_pad ? BTN_KB_F15 : BTN_KB_M2;
 	map->btn_a.button = BTN_PAD_A;
 	map->btn_b.button = BTN_PAD_B;
 	map->btn_x.button = BTN_PAD_X;
@@ -1351,7 +1366,7 @@ static const struct attribute_group *gamepad_device_attr_groups[] = {
 static struct ally_gamepad_cfg *ally_gamepad_cfg_create(struct hid_device *hdev)
 {
 	struct ally_gamepad_cfg *ally_cfg;
-	struct input_dev *input_dev;
+	struct input_dev *input_dev = NULL;
 	int err;
 
 	ally_cfg = devm_kzalloc(&hdev->dev, sizeof(*ally_cfg), GFP_KERNEL);
@@ -1360,6 +1375,9 @@ static struct ally_gamepad_cfg *ally_gamepad_cfg_create(struct hid_device *hdev)
 	ally_cfg->hdev = hdev;
 	// Allocate memory for each mode's `btn_mapping`
 	ally_cfg->mode = xpad_mode_game;
+
+	if (ally_one_pad(hdev))
+		goto configure;
 
 	input_dev = devm_input_allocate_device(&hdev->dev);
 	if (!input_dev) {
@@ -1384,10 +1402,9 @@ static struct ally_gamepad_cfg *ally_gamepad_cfg_create(struct hid_device *hdev)
 		goto free_input_dev;
 	ally_cfg->input = input_dev;
 
+configure:
 	/* ignore all errors for this as they are related to USB HID I/O */
 	_gamepad_set_xpad_default(ally_cfg);
-	ally_cfg->key_mapping[ally_cfg->mode - 1].btn_m1.button = BTN_KB_M1;
-	ally_cfg->key_mapping[ally_cfg->mode - 1].btn_m2.button = BTN_KB_M2;
 	_gamepad_apply_btn_pair(hdev, ally_cfg, btn_pair_m1_m2);
 	gamepad_get_calibration(hdev);
 
@@ -1406,7 +1423,8 @@ static struct ally_gamepad_cfg *ally_gamepad_cfg_create(struct hid_device *hdev)
 	return ally_cfg;
 
 unregister_input_dev:
-	input_unregister_device(input_dev);
+	if (input_dev)
+		input_unregister_device(input_dev);
 	ally_cfg->input = NULL; // Prevent double free when kfree(ally_cfg) happens
 
 free_input_dev:
@@ -2090,6 +2108,12 @@ static int ally_raw_event(struct hid_device *hdev, struct hid_report *report, u8
 {
 	struct ally_gamepad_cfg *cfg = drvdata.gamepad_cfg;
 	struct ally_x_device *ally_x = drvdata.ally_x;
+
+	if (ally_one_pad(hdev)) {
+		if (size >= 2 && data[0] == FEATURE_ROG_ALLY_REPORT_ID)
+			asus_ally_pad_side_report(data[1]);
+		return 0;
+	}
 
 	if (ally_x) {
 		if ((hdev->bus == BUS_USB && report->id == ALLY_X_INPUT_REPORT_USB &&
