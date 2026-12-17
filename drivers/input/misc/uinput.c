@@ -296,7 +296,7 @@ static int uinput_dev_flush(struct input_dev *dev, struct file *file)
 
 static void uinput_destroy_device(struct uinput_device *udev)
 {
-	const char *name, *phys;
+	const char *name, *phys, *uniq;
 	struct input_dev *dev = udev->dev;
 	enum uinput_state old_state = udev->state;
 
@@ -312,6 +312,7 @@ static void uinput_destroy_device(struct uinput_device *udev)
 	if (dev) {
 		name = dev->name;
 		phys = dev->phys;
+		uniq = dev->uniq;
 		if (old_state == UIST_CREATED) {
 			uinput_flush_requests(udev);
 			input_unregister_device(dev);
@@ -320,6 +321,7 @@ static void uinput_destroy_device(struct uinput_device *udev)
 		}
 		kfree(name);
 		kfree(phys);
+		kfree(uniq);
 		udev->dev = NULL;
 	}
 }
@@ -915,6 +917,7 @@ static long uinput_ioctl_handler(struct file *file, unsigned int cmd,
 	struct uinput_ff_erase  ff_erase;
 	struct uinput_request   *req;
 	char			*phys;
+	char			*uniq;
 	const char		*name;
 	unsigned int		size;
 
@@ -1004,6 +1007,22 @@ static long uinput_ioctl_handler(struct file *file, unsigned int cmd,
 
 		kfree(udev->dev->phys);
 		udev->dev->phys = phys;
+		goto out;
+
+	case UI_SET_UNIQ:
+		if (udev->state == UIST_CREATED) {
+			retval = -EINVAL;
+			goto out;
+		}
+
+		uniq = strndup_user(p, 1024);
+		if (IS_ERR(uniq)) {
+			retval = PTR_ERR(uniq);
+			goto out;
+		}
+
+		kfree(udev->dev->uniq);
+		udev->dev->uniq = uniq;
 		goto out;
 
 	case UI_BEGIN_FF_UPLOAD:
@@ -1119,6 +1138,8 @@ static long uinput_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
  */
 #define UI_SET_PHYS_COMPAT		\
 	_IOW(UINPUT_IOCTL_BASE, 108, compat_uptr_t)
+#define UI_SET_UNIQ_COMPAT		\
+	_IOW(UINPUT_IOCTL_BASE, 111, compat_uptr_t)
 #define UI_BEGIN_FF_UPLOAD_COMPAT	\
 	_IOWR(UINPUT_IOCTL_BASE, 200, struct uinput_ff_upload_compat)
 #define UI_END_FF_UPLOAD_COMPAT		\
@@ -1130,6 +1151,9 @@ static long uinput_compat_ioctl(struct file *file,
 	switch (cmd) {
 	case UI_SET_PHYS_COMPAT:
 		cmd = UI_SET_PHYS;
+		break;
+	case UI_SET_UNIQ_COMPAT:
+		cmd = UI_SET_UNIQ;
 		break;
 	case UI_BEGIN_FF_UPLOAD_COMPAT:
 		cmd = UI_BEGIN_FF_UPLOAD;
