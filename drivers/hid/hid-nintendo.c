@@ -562,6 +562,15 @@ struct joycon_input_report {
 #define JC_MAX_RESP_SIZE	(sizeof(struct joycon_input_report) + 35)
 #define JC_RUMBLE_DATA_SIZE	8
 #define JC_RUMBLE_QUEUE_SIZE	8
+#define JC_OUTPUT_REPORT_SIZE	49
+
+/*
+ * Rumble data that plays nothing, as a Switch sends it. Some third-party
+ * controllers answer no subcommand until a report carries valid rumble data.
+ */
+static const u8 JC_RUMBLE_NEUTRAL[JC_RUMBLE_DATA_SIZE] = {
+	0x00, 0x01, 0x40, 0x40, 0x00, 0x01, 0x40, 0x40
+};
 
 static const char * const joycon_player_led_names[] = {
 	LED_FUNCTION_PLAYER1,
@@ -796,13 +805,23 @@ static inline bool joycon_using_usb(struct joycon_ctlr *ctlr)
 
 static int __joycon_hid_send(struct hid_device *hdev, u8 *data, size_t len)
 {
+	size_t size = len;
 	u8 *buf;
 	int ret;
 
-	buf = kmemdup(data, len, GFP_KERNEL);
+	/*
+	 * Some third-party controllers ignore rumble and subcommand reports
+	 * shorter than the full report a Switch sends.
+	 */
+	if ((data[0] == JC_OUTPUT_RUMBLE_AND_SUBCMD ||
+	     data[0] == JC_OUTPUT_RUMBLE_ONLY) && len < JC_OUTPUT_REPORT_SIZE)
+		size = JC_OUTPUT_REPORT_SIZE;
+
+	buf = kzalloc(size, GFP_KERNEL);
 	if (!buf)
 		return -ENOMEM;
-	ret = hid_hw_output_report(hdev, buf, len);
+	memcpy(buf, data, len);
+	ret = hid_hw_output_report(hdev, buf, size);
 	kfree(buf);
 	if (ret < 0)
 		hid_dbg(hdev, "Failed to send output report ret=%d\n", ret);
@@ -2718,6 +2737,7 @@ static int nintendo_hid_probe(struct hid_device *hdev,
 			    const struct hid_device_id *id)
 {
 	int ret;
+	int i;
 	struct joycon_ctlr *ctlr;
 
 	hid_dbg(hdev, "probe - start\n");
@@ -2732,6 +2752,8 @@ static int nintendo_hid_probe(struct hid_device *hdev,
 	ctlr->ctlr_state = JOYCON_CTLR_STATE_INIT;
 	ctlr->rumble_queue_head = 0;
 	ctlr->rumble_queue_tail = 0;
+	for (i = 0; i < JC_RUMBLE_QUEUE_SIZE; i++)
+		memcpy(ctlr->rumble_data[i], JC_RUMBLE_NEUTRAL, JC_RUMBLE_DATA_SIZE);
 	hid_set_drvdata(hdev, ctlr);
 	mutex_init(&ctlr->output_mutex);
 	init_waitqueue_head(&ctlr->wait);
